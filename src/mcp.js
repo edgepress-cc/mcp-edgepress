@@ -59,6 +59,7 @@ const TOOLS = [
         method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] },
         path: { type: 'string', description: 'Path under /api/v1 with optional query string, e.g. "/posts?limit=3", "/posts/42", "/users/me".' },
         body: { type: 'object', additionalProperties: true, description: 'JSON body for POST/PUT/PATCH.' },
+        idempotency_key: { type: 'string', description: 'Sent as the Idempotency-Key header. Use one (e.g. a UUID) on a refund POST and reuse it if you retry: the retry returns the first refund instead of refunding twice.' },
       },
     },
   },
@@ -154,7 +155,7 @@ Never change settings, the theme, or any template you did not create in this con
  * Handle one JSON-RPC message. Returns the response object, or null for a
  * notification / a client response (nothing to send back).
  *
- * host.api(method, pathAndQuery, body) -> Promise<{ status, body }>, where
+ * host.api(method, pathAndQuery, body, extraHeaders?) -> Promise<{ status, body }>, where
  *   pathAndQuery is already confined to /api/v1/ (see apiPath).
  * host.loadSpec() -> Promise<object> — the parsed OpenAPI document.
  * host.fetchPage(pathAndQuery) -> Promise<{ status, headers, text }> — a page
@@ -221,7 +222,8 @@ async function callTool(name, args, host) {
     const path = apiPath(args.path);
     if (!path) return toolText('path must start with "/" and stay under /api/v1, e.g. "/posts?limit=3".', true);
     const body = method === 'GET' || method === 'DELETE' ? undefined : args.body;
-    const res = await host.api(method, path, body);
+    const res = await host.api(method, path, body,
+      typeof args.idempotency_key === 'string' ? { 'Idempotency-Key': args.idempotency_key } : undefined);
     // An unknown CMS route falls through to the site's HTML 404 page (136KB
     // measured). Its markup tells an agent nothing and burns its context.
     if (res.status >= 400 && typeof res.body === 'string' && /^\s*</.test(res.body)) {

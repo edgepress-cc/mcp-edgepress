@@ -13,12 +13,13 @@ if (!tenant || !token) {
 const SPEC_URL = process.env.EDGEPRESS_SPEC_URL ?? 'https://api-docs.edgepress.cc/openapi.json';
 
 const host = {
-  async api(method, path, body) {
+  async api(method, path, body, extraHeaders) {
     // FormData (ep_media_upload) goes as-is so its multipart boundary is set.
     const isForm = body instanceof FormData;
     const r = await fetch(`https://${tenant}${path}`, {
       method,
       headers: {
+        ...extraHeaders,
         Authorization: `Bearer ${token}`,
         Accept: 'application/json',
         ...(body !== undefined && !isForm ? { 'Content-Type': 'application/json' } : {}),
