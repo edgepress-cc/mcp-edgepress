@@ -16,7 +16,7 @@
 // generic request plus a spec lookup — the MCP layer cannot drift from the
 // API's authorization or its route table.
 
-export const SERVER_INFO = { name: 'edgepress', version: '0.3.1' };
+export const SERVER_INFO = { name: 'edgepress', version: '0.3.2' };
 
 // Newest first. An unknown client version gets our newest; the client
 // disconnects if it cannot speak it (spec: lifecycle / version negotiation).
@@ -37,6 +37,7 @@ const INSTRUCTIONS = `You are connected to one EdgePress site (CMS or store) wit
 - Block types: on a CMS site GET /blocks lists them and GET /blocks/<type>/schema gives each one's config; on a store use /block-types and /block-types/<slug>/schema.
 - Page structure on a CMS site: prefer the REST routes (/templates, /templates/<id>/zones, /templates/<id>/blocks, /blocks/<id>, PUT /pages/<id>/template) over POST /graphql, which answers HTTP 200 even on failure. REST PATCH /blocks/<id> merges config; GraphQL replaces it.
 - The header menu is the navigation block's config.menuItems in the base layout template's header zone: GET /templates?isBaseLayout=true, GET /templates/<id>/blocks?zone=header, then PATCH /blocks/<blockId> {"config":{"menuItems":[…]}} with the complete list ({text, url, children?}); the site's categories are appended unless you also send "showCategories": false. PUT /pages/<id> is partial: send only the fields you change.
+- The home page: PUT /settings {"option_name":"front_page_id","option_value":"<page id>"} makes a published page render at / (empty = the home design).
 - Files: use ep_media_upload (from a URL or base64), never ep_request.
 - To see a page as visitors get it — robots, title, headings, structured data, images, lang/dir — use ep_page_inspect. With page_id it also works for drafts, through a private noindex preview link (GET /pages/<id>/preview-url; give that url to the user to look at a draft).
 - Prompts build-landing-page and qa-landing-page describe the safe end-to-end flows.`;
@@ -63,7 +64,7 @@ const TOOLS = [
   },
   {
     name: 'ep_media_upload',
-    description: 'Upload an image, video, audio file or PDF (max 20MB) from a public URL or base64. Default: into the CMS media library, published with the given alt text. With product_id: added to that store product\'s images.',
+    description: 'Upload an image, video, audio file or PDF (max 20MB) from a public URL or base64. Default: into the site\'s media library (the CMS library, or a store\'s — PDFs included), published with the given alt text. With product_id: added to that store product\'s images.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -428,6 +429,13 @@ async function mediaUpload(args, host) {
   if (args.product_id == null && !args.alt_text?.trim()) {
     return toolText('alt_text is required for the media library (it is how the image is described to screen readers).', true);
   }
+  // SA-016: only a token the tenant accepts gets a server-side download.
+  // Nothing else checks it first (tools/call skips initialize's check).
+  if (args.source_url) {
+    try { publicHttpUrl(args.source_url); } catch (err) { return toolText(`Upload refused: ${err.message}`, true); }
+    const me = await host.api('GET', '/api/v1/users/me');
+    if (me.status >= 400) return toolText(`EdgePress rejected the access token (HTTP ${me.status}).`, true);
+  }
   let file;
   try { file = await loadUpload(args); } catch (err) { return toolText(`Upload refused: ${err.message}`, true); }
 
@@ -469,8 +477,16 @@ async function loadUpload(args) {
     if (b64.length > Math.ceil(MAX_UPLOAD / 3) * 4) throw new Error('file is over 20MB');
     try { bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); } catch { throw new Error('base64 is not valid'); }
   } else {
-    const url = publicHttpUrl(args.source_url);
-    const r = await fetch(url, { redirect: 'follow' });
+    // Each redirect hop goes through publicHttpUrl too, so a redirector
+    // cannot hand the fetch to a refused host.
+    let url = publicHttpUrl(args.source_url), r;
+    for (let hop = 0; ; hop++) {
+      r = await fetch(url, { redirect: 'manual' });
+      const next = r.status >= 300 && r.status < 400 && r.headers.get('Location');
+      if (!next) break;
+      if (hop === 5) throw new Error('too many redirects');
+      url = publicHttpUrl(new URL(next, url).href);
+    }
     if (!r.ok) throw new Error(`downloading ${url.host} answered HTTP ${r.status}`);
     if (Number(r.headers.get('Content-Length')) > MAX_UPLOAD) throw new Error('file is over 20MB');
     bytes = await readCapped(r.body);
@@ -502,11 +518,16 @@ async function readCapped(stream) {
 // The stdio server runs on the user's machine: refuse the obvious ways an
 // agent could be steered at their own network. Literal hosts only — this is
 // not a DNS-rebinding defence. (In the Worker these are unreachable anyway.)
+// Our own platform is refused too, as tenant-common/net/public-host.js does:
+// control-plane /internal/* sits on a public workers.dev hostname.
 export function publicHttpUrl(raw) {
   let u;
   try { u = new URL(raw); } catch { throw new Error('source_url is not a URL'); }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('source_url must be http or https');
-  const h = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  const h = u.hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.+$/, '');
+  if (h === 'edgepress.cc' || /\.(edgepress\.cc|workers\.dev|pages\.dev|r2\.cloudflarestorage\.com)$/.test(h)) {
+    throw new Error('source_url must not be an EdgePress or Cloudflare platform host');
+  }
   const v4 = /^\d{1,3}(\.\d{1,3}){3}$/.test(h);
   const v6 = h.includes(':');
   if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')
