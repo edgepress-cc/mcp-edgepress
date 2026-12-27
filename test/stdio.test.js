@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 
 test('answers JSON-RPC line by line over stdio', async () => {
-  const p = spawn(process.execPath, [new URL('../bin/edgepress-mcp.js', import.meta.url).pathname], {
+  const p = spawn(process.execPath, [new URL('../bin/aspary-mcp.js', import.meta.url).pathname], {
     env: { ...process.env, EDGEPRESS_TENANT: 'example.invalid', EDGEPRESS_TOKEN: 'epat_x' },
   });
   let out = '';

@@ -1,4 +1,4 @@
-// EdgePress MCP server core — transport-agnostic, zero dependencies.
+// Aspary MCP server core — transport-agnostic, zero dependencies.
 //
 // CANONICAL COPY. scripts/sync-plugins.sh copies this file verbatim into
 // plugins/mcp-edgepress/src/mcp.js (the stdio server) and
@@ -7,7 +7,7 @@
 // Two hosts drive it:
 //   - dispatcher/src/index.js serves it at https://<tenant>/api/mcp over
 //     Streamable HTTP, forwarding each call to the tenant Worker;
-//   - plugins/mcp-edgepress/bin/edgepress-mcp.js serves it over stdio,
+//   - plugins/mcp-edgepress/bin/aspary-mcp.js serves it over stdio,
 //     calling https://<tenant>/api/v1 over the network.
 //
 // The server holds no credential and makes no auth decision of its own: the
@@ -16,7 +16,7 @@
 // generic request plus a spec lookup — the MCP layer cannot drift from the
 // API's authorization or its route table.
 
-export const SERVER_INFO = { name: 'edgepress', version: '0.3.2' };
+export const SERVER_INFO = { name: 'aspary', version: '0.4.0' };
 
 // Newest first. An unknown client version gets our newest; the client
 // disconnects if it cannot speak it (spec: lifecycle / version negotiation).
@@ -30,7 +30,7 @@ const MAX_TEXT = 50_000;
 const SPEC_TTL_MS = 10 * 60 * 1000;
 let specCache = null; // { at, value }
 
-const INSTRUCTIONS = `You are connected to one EdgePress site (CMS or store) with the user's personal access token.
+const INSTRUCTIONS = `You are connected to one Aspary site (CMS or store) with the user's personal access token.
 - ep_request calls the site's REST API under /api/v1. Your role and token mode (read_only or read_write) decide what is allowed; GET /users/me tells you both, and which product the site is (cms or store).
 - The OpenAPI spec lists CMS routes as /api/<x> and store routes as /api/v1/<x>. Either way pass ep_request only the part after the prefix: /api/posts -> "/posts", /api/v1/products -> "/products". ep_api_spec shows only the connected site's product by default.
 - Use ep_api_spec to find a route and its request body before writing. A 403 means the token or role does not allow the call; tell the user rather than retrying. A 429 tells you how long to wait.
@@ -50,7 +50,7 @@ const UPLOAD_TYPES = /^(image\/[\w.+-]+|video\/[\w.+-]+|audio\/[\w.+-]+|applicat
 const TOOLS = [
   {
     name: 'ep_request',
-    description: 'Call the EdgePress REST API (/api/v1) of the connected site. Returns the HTTP status and the JSON body.',
+    description: 'Call the Aspary REST API (/api/v1) of the connected site. Returns the HTTP status and the JSON body.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -97,7 +97,7 @@ const TOOLS = [
   },
   {
     name: 'ep_api_spec',
-    description: 'Look up the EdgePress OpenAPI spec. No arguments: an index of every route. search: routes whose path, summary or tag contains the text (full detail when 10 or fewer match). schema: one component schema by name, for resolving a $ref.',
+    description: 'Look up the Aspary OpenAPI spec. No arguments: an index of every route. search: routes whose path, summary or tag contains the text (full detail when 10 or fewer match). schema: one component schema by name, for resolving a $ref.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -123,7 +123,7 @@ const PROMPTS = [
       { name: 'goal', description: 'What the page is for and what it should say.', required: true },
       { name: 'slug', description: 'URL slug for the page, e.g. "spring-sale".', required: false },
     ],
-    text: ({ goal, slug }) => `Build a landing page on this EdgePress site. Goal: ${goal || '(ask the user)'}${slug ? `\nSlug: ${slug}` : ''}
+    text: ({ goal, slug }) => `Build a landing page on this Aspary site. Goal: ${goal || '(ask the user)'}${slug ? `\nSlug: ${slug}` : ''}
 
 Work in this order:
 1. GET /users/me. Confirm the product, a role of editor or admin, and readOnly false. If not, stop and tell the user. If the product is "store", the template routes differ: find them with ep_api_spec, use /block-types for block schemas, and use POST /templates/<id>/preview-token for a private preview instead of publishing anything.
@@ -140,7 +140,7 @@ Never change settings, the theme, or any template you did not create in this con
     name: 'qa-landing-page',
     description: 'Review a page before it goes live — what visitors will get and what is stored. Read-only.',
     arguments: [{ name: 'page_id', description: 'The page to review.', required: true }],
-    text: ({ page_id }) => `Review EdgePress page ${page_id || '(ask the user for the page id)'} before it goes live. Read only: change nothing.
+    text: ({ page_id }) => `Review Aspary page ${page_id || '(ask the user for the page id)'} before it goes live. Read only: change nothing.
 
 1. GET /pages/${page_id || '<id>'}: title, slug, status and SEO fields. Flag an empty title or description, a title over 60 characters, a description over 160, and a robots value that does not match the user's intent.
 2. Find the page's template and GET /templates/<templateId>: list its zones and blocks in order.
@@ -178,7 +178,7 @@ export async function handleMessage(msg, host) {
         // "could not connect" for a bad token instead of a half-working server.
         const me = await host.api('GET', '/api/v1/users/me');
         if (me.status === 401 || me.status === 403) {
-          return rpcError(id, -32001, `EdgePress rejected the access token (HTTP ${me.status}). Create one under Admin -> API tokens and send it as "Authorization: Bearer epat_...".`);
+          return rpcError(id, -32001, `Aspary rejected the access token (HTTP ${me.status}). Create one under Admin -> API tokens and send it as "Authorization: Bearer epat_...".`);
         }
         const asked = params.protocolVersion;
         return rpcResult(id, {
@@ -436,7 +436,7 @@ async function mediaUpload(args, host) {
   if (args.source_url) {
     try { publicHttpUrl(args.source_url); } catch (err) { return toolText(`Upload refused: ${err.message}`, true); }
     const me = await host.api('GET', '/api/v1/users/me');
-    if (me.status >= 400) return toolText(`EdgePress rejected the access token (HTTP ${me.status}).`, true);
+    if (me.status >= 400) return toolText(`Aspary rejected the access token (HTTP ${me.status}).`, true);
   }
   let file;
   try { file = await loadUpload(args); } catch (err) { return toolText(`Upload refused: ${err.message}`, true); }
@@ -521,14 +521,16 @@ async function readCapped(stream) {
 // agent could be steered at their own network. Literal hosts only — this is
 // not a DNS-rebinding defence. (In the Worker these are unreachable anyway.)
 // Our own platform is refused too, as tenant-common/net/public-host.js does:
-// control-plane /internal/* sits on a public workers.dev hostname.
+// control-plane /internal/* sits on a public workers.dev hostname. Both platform
+// domains (shared/platformDomain.js PLATFORM_DOMAINS) are listed inline because the
+// stdio copy in plugins/mcp-edgepress ships standalone and cannot import shared/.
 export function publicHttpUrl(raw) {
   let u;
   try { u = new URL(raw); } catch { throw new Error('source_url is not a URL'); }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('source_url must be http or https');
   const h = u.hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.+$/, '');
-  if (h === 'edgepress.cc' || /\.(edgepress\.cc|workers\.dev|pages\.dev|r2\.cloudflarestorage\.com)$/.test(h)) {
-    throw new Error('source_url must not be an EdgePress or Cloudflare platform host');
+  if (/^(aspary\.com|edgepress\.cc)$/.test(h) || /\.(aspary\.com|edgepress\.cc|workers\.dev|pages\.dev|r2\.cloudflarestorage\.com)$/.test(h)) {
+    throw new Error('source_url must not be an Aspary or Cloudflare platform host');
   }
   const v4 = /^\d{1,3}(\.\d{1,3}){3}$/.test(h);
   const v6 = h.includes(':');

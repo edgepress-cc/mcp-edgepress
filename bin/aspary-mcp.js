@@ -7,10 +7,10 @@ import { handleMessage } from '../src/mcp.js';
 const tenant = (process.env.EDGEPRESS_TENANT ?? '').replace(/^https?:\/\//, '').replace(/\/.*$/, '');
 const token = process.env.EDGEPRESS_TOKEN ?? '';
 if (!tenant || !token) {
-  console.error('edgepress-mcp: set EDGEPRESS_TENANT (e.g. blog.edgepress.cc) and EDGEPRESS_TOKEN (epat_...).');
+  console.error('aspary-mcp: set EDGEPRESS_TENANT (e.g. blog.aspary.com) and EDGEPRESS_TOKEN (epat_...).');
   process.exit(1);
 }
-const SPEC_URL = process.env.EDGEPRESS_SPEC_URL ?? 'https://api-docs.edgepress.cc/openapi.json';
+const SPEC_URL = process.env.EDGEPRESS_SPEC_URL ?? 'https://api-docs.aspary.com/openapi.json';
 
 const host = {
   async api(method, path, body, extraHeaders) {
